@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=78"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "halluc-eval"
+version = "0.1.0"
+description = "Reproducible shared hallucination evaluation pipeline"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.0,<3", "scipy>=1.14,<2", "pandas>=2.2,<3",
+  "matplotlib>=3.9,<4", "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+model = ["torch>=2.6,<3", "transformers>=5.3,<6", "sentencepiece>=0.2.1,<0.3", "protobuf>=6.33.1,<7", "datasets>=5.1,<6", "accelerate>=1.10,<2"]
+dev = ["pytest>=8,<9", "ruff>=0.12"]
+
+[project.scripts]
+halluc-eval = "halluc_eval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["integration: opt-in real model / upstream data tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
