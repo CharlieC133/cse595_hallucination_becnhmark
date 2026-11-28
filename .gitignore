@@ -7,6 +7,7 @@ __pycache__/
 .ruff_cache/
 .cache/
 .env
+ideas/*
 data/raw/
 data/cache/
 data/train_pool/*.jsonl
