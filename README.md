@@ -3,6 +3,11 @@
 Common splits, supervision, inference, scoring and reporting for teammate-owned
 RAG, LoRA post-training and ITI adapters. Only greedy and abstention-prompt
 baselines are implemented. No benchmark results or human labels are fabricated.
+Active benchmarks are **PopQA and TruthfulQA**. Biographies/FActScore are
+[archived](docs/archive/BIOGRAPHIES.md); no Wikipedia database is required.
+
+Start with the [pipeline user guide](docs/PIPELINE_USER_GUIDE.md) for baseline
+definitions, partner handoff, evaluation commands and current limitations.
 
 ## Install and run
 
@@ -30,7 +35,7 @@ python -m halluc_eval report --adapters greedy,abstain_prompt --datasets popqa -
 Repeating generation resumes matching runs; omit `--limit` to finish a split.
 Run identity conflicts require a distinct method name or results directory,
 not overwriting predictions. Use `--config <yaml>` **before** the subcommand.
-`evaluate` without `--dataset` processes all three configured benchmarks.
+`evaluate` without `--dataset` processes both active QA benchmarks.
 
 ## Plug in a method
 
@@ -66,11 +71,6 @@ exceptions, never opportunities to tune on test records.
 - `build-pool --adapter <module> --stage qa` publishes resumable QA supervision.
 - `oracle-check --dataset popqa` runs val-only gold/wrong/refusal diagnostics;
   the TruthfulQA version requires the real judges.
-- Configure official FActScore entity/annotation files and SQLite database;
-  add biographies using `build-splits --datasets bios --force --approve-distribution`.
-  Existing QA splits are preserved and the prior manifest is archived.
-- `validate-facts --annotations <official-jsonl>` validates original val facts;
-  then `build-pool --adapter <module> --stage bios` requires its matching manifest.
 - `export-judge-validation --adapters <names> --final` produces blinded test
   rows; fill labels manually, then `judge-agreement --input <csv> --final`.
 - `export-abstentions --adapter <name> --dataset popqa --output <csv>` samples
@@ -80,6 +80,13 @@ exceptions, never opportunities to tune on test records.
 
 See [Great Lakes testing instructions](docs/GREAT_LAKES_TESTING.md) for cluster
 setup, smoke/full validation, GPU requirements and remaining human checks.
+After cluster setup through step 6, activate that environment, set
+`GL_ACCOUNT`, `GL_GPU_PARTITION` and `GL_WALLTIME`, then run
+`bash scripts/slurm/submit_smoke.sh` from the repository root. The provided
+`configs/great_lakes_smoke.yaml` keeps these validation-only jobs separate
+from `configs/great_lakes.yaml` production runs. The QA-only suite has six tasks
+and uses fresh `results/gl_qa_smoke` outputs; old biography-era results stay
+untouched and must not be copied into the new namespace.
 See `docs\protocol.md` for metrics, provenance, source notices and limitations,
 `data\train_pool\README.md` for supervision views, and `PROGRESS.md` for measured
 validation and deployment gates.

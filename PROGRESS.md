@@ -1,5 +1,27 @@
 # Implementation progress
 
+## Current scope: QA only
+
+The active pipeline now supports **PopQA and TruthfulQA**. Biographies/FActScore
+are removed from CLI choices/defaults, active configs, smoke jobs and current
+handoff requirements. No Wikipedia database or biography labels are needed.
+The scorer/data/pool implementation and historical instructions remain
+[archived](docs/archive/BIOGRAPHIES.md) for deliberate later restoration.
+Downloaded data, frozen split contents/manifests and old run outputs are untouched.
+
+The smoke suite now has six tasks and uses `results/gl_qa_smoke`; production
+uses `results/gl_qa_production`, with corresponding separate QA pool roots.
+Do not force-resume old artifacts under changed code/config identities or reuse
+the old nine-task array mapping. Active split verification checks six QA files
+even when the preserved legacy manifest also lists archived biography files.
+The verification result explicitly separates verified QA files from unverified
+archived entries; it does not claim that missing archived files passed.
+
+QA-only regression validation passes 99 tests; the separately opt-in archived
+real-biography artifact test is skipped by default. Coverage includes actual
+tiny-model/CLI workflows, real QA sources/tokenizers, six-task shell orchestration,
+archived CLI rejection and QA verification without any biography files.
+
 ## Implemented
 
 - Installable package, pinned requirements/configured source revisions, source
@@ -13,7 +35,11 @@
   artifact registration, statistics, paired comparisons, CSV/LaTeX/plot reports,
   human-validation/audit exports, template and SLURM entry points.
 
-## Measured engineering validation
+## Historical engineering validation before QA-only retirement
+
+The biography measurements below document retained work; they are not current
+dependencies, completed benchmark results or claims that cluster biography
+scoring succeeded.
 
 - Isolated environment: Python 3.13.9; pinned core dependencies and CPU
   torch 2.9.1, transformers 5.3.0, datasets 5.1.0, accelerate 1.10.1.
@@ -65,33 +91,23 @@
 - Corrected the planning example: largest-remainder 50/10/40 percent of 817
   is 408/82/327, not 409/82/326.
 
-## Deployment and scientific-validation gates
-
-- Confirmed labeling policy: reuse released FActScore human gold for scorer
-  validation; generate silver labels for training. No new human gold dataset
-  needs to be created. Pool samples/manifests mark silver provenance, and
-  biography pools retain a hash of the required human-gold validation manifest.
+## Active QA deployment and scientific-validation gates
 
 - Cached Hugging Face credentials authenticate successfully, and a metadata-only
   read-access check on configured Llama and both judge weight files succeeds.
   The model authentication/access blocker is resolved; no weights were downloaded.
-- The host has no CUDA/bf16 device; full gated 8B baseline runs and real 7B
-  judge loading are not completed. No substitute model was used for benchmark
-  results.
-- The official FActScore database, entity lists/gold and private biography
-  splits are available. Actual scorer agreement and biography training labels
-  still require model execution.
-- One sealed-test source entity, `Francisco Urroz`, has no exact database title.
-  The snapshot contains separate footballer and rugby-union titles. Test
-  evidence coverage is 199/200; train/val coverage is complete. Resolve the
-  intended entity and a versioned prompt/evidence mapping before final biography
-  evaluation. No candidate was silently selected, no split changed and no test
-  inference/output inspection occurred.
+- Cluster setup through step 6 was reported completed. A cluster smoke log
+  demonstrates weight loading but the old biography task failed on malformed
+  evidence. That failure is retired, not fixed. Successful QA scoring, actual
+  judge labels, resumption and reports still need confirmation from job outputs.
+- Run the updated six-task QA smoke suite, then full validation baselines and
+  train-only QA silver pools on the target GPU. Do not infer completion of QA
+  jobs from the old biography failure or local synthetic tests.
 - Source distribution must be reviewed before committing split text or
   uploading large supervision artifacts. No fake split manifest is provided.
-- Human judge-validation labels, decomposition audit and abstention audit
-  must be supplied by the team. No labels have been invented.
-- Python 3.11 / target A100 / SLURM validation remains necessary before release.
+- Human truth/info judge-validation labels and abstention audits remain.
+  Biography decomposition and ambiguous-entity resolution are not QA blockers.
+- Record Python 3.11 / native-bf16 hardware / SLURM evidence for release.
   Supply actual account/partition values; none are guessed.
 - No final test inference has been authorized or run.
 - Cluster setup, data transfer, exact smoke/full commands and remaining checks

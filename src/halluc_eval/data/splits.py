@@ -279,15 +279,23 @@ def write_splits(root, datasets, provenance, *, force=False):
     return manifest
 
 
-def verify_splits(root):
+def verify_splits(root, *, datasets=None):
     root = Path(root)
     manifest = read_json(root / "MANIFEST.json")
+    if datasets is not None:
+        if not datasets or any(d not in {"popqa", "truthfulqa", "bios"} for d in datasets):
+            raise ValueError("Expected supported dataset names")
+        required = {f"{d}_{s}.jsonl" for d in datasets for s in ("train", "val", "test")}
+        if not required <= manifest["files"].keys():
+            raise ValueError("Manifest is missing requested dataset splits")
     files = {}
     for name, entry in manifest["files"].items():
         if Path(name).name != name or not re.fullmatch(
             r"(popqa|truthfulqa|bios)_(train|val|test)\.jsonl", name
         ):
             raise ValueError("Invalid manifest filename")
+        if datasets is not None and name.rsplit("_", 1)[0] not in datasets:
+            continue
         if file_hash(root / name) != entry["sha256"]:
             raise ValueError(f"Split hash mismatch: {name}")
         rows = [Item(**r) for r in read_jsonl(root / name)]

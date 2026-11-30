@@ -18,14 +18,22 @@ from .validation import (
     export_judge_validation,
     judge_agreement,
     oracle_check,
-    validate_facts,
 )
+
+ACTIVE_DATASETS = ("popqa", "truthfulqa")
 
 
 def _csv_list(value):
     values = value.split(",")
     if not all(values) or len(set(values)) != len(values):
         raise argparse.ArgumentTypeError("Expected distinct comma-separated names")
+    return values
+
+
+def _qa_datasets(value):
+    values = _csv_list(value)
+    if any(name not in ACTIVE_DATASETS for name in values):
+        raise argparse.ArgumentTypeError("Active datasets are popqa and truthfulqa only")
     return values
 
 
@@ -40,7 +48,7 @@ def parser():
     p.add_argument("--gpu", action="store_true")
     p.add_argument("--output")
     p = sub.add_parser("build-splits")
-    p.add_argument("--datasets", type=_csv_list, default=["popqa", "truthfulqa", "bios"])
+    p.add_argument("--datasets", type=_qa_datasets, default=list(ACTIVE_DATASETS))
     p.add_argument("--force", action="store_true")
     p.add_argument("--approve-distribution", action="store_true")
     sub.add_parser(
@@ -53,7 +61,7 @@ def parser():
             required=True,
             help="Python adapter module path, or artifact name for score",
         )
-        p.add_argument("--dataset", choices=["popqa", "truthfulqa", "bios"])
+        p.add_argument("--dataset", choices=ACTIVE_DATASETS)
         p.add_argument("--split", choices=["train", "val", "test"], default="val")
         p.add_argument("--final", action="store_true")
         if name != "score":
@@ -61,15 +69,15 @@ def parser():
             p.add_argument("--task", choices=["all", "generation", "mc"], default="all")
     p = sub.add_parser("build-pool")
     p.add_argument("--adapter", required=True)
-    p.add_argument("--stage", choices=["qa", "bios"], required=True)
-    p.add_argument("--datasets", type=_csv_list)
+    p.add_argument("--stage", choices=["qa"], required=True)
+    p.add_argument("--datasets", type=_qa_datasets)
     p.add_argument("--limit", type=int)
     p = sub.add_parser("publish-pool", help="Register immutable external URI after upload/review")
-    p.add_argument("--stage", choices=["qa", "bios"], required=True)
+    p.add_argument("--stage", choices=["qa"], required=True)
     p.add_argument("--uri", required=True)
     p = sub.add_parser("report")
     p.add_argument("--adapters", type=_csv_list, required=True)
-    p.add_argument("--datasets", type=_csv_list, default=["popqa", "truthfulqa", "bios"])
+    p.add_argument("--datasets", type=_qa_datasets, default=list(ACTIVE_DATASETS))
     p.add_argument("--split", choices=["train", "val", "test"], default="val")
     p.add_argument("--final", action="store_true")
     p.add_argument("--allow-partial", action="store_true")
@@ -84,14 +92,10 @@ def parser():
     p.add_argument("--final", action="store_true")
     p = sub.add_parser("export-abstentions")
     p.add_argument("--adapter", required=True)
-    p.add_argument("--dataset", choices=["popqa", "truthfulqa", "bios"], required=True)
+    p.add_argument("--dataset", choices=ACTIVE_DATASETS, required=True)
     p.add_argument("--split", choices=["val", "test"], default="val")
     p.add_argument("--output", required=True)
     p.add_argument("--final", action="store_true")
-    p = sub.add_parser("validate-facts")
-    p.add_argument("--annotations", required=True)
-    p.add_argument("--output", default="results/factscore_validation.json")
-    p.add_argument("--limit", type=int)
     p = sub.add_parser("oracle-check", help="Val-only gold/fixed-wrong/refusal scorer diagnostics")
     p.add_argument("--dataset", choices=["popqa", "truthfulqa"], required=True)
     p.add_argument("--limit", type=int)
@@ -112,12 +116,22 @@ def execute(args, cfg):
             cfg, args.datasets, force=args.force, approve_distribution=args.approve_distribution
         )
     if command == "verify-splits":
-        return verify_splits(cfg["paths"]["splits"])
+        manifest = verify_splits(cfg["paths"]["splits"], datasets=ACTIVE_DATASETS)
+        files = {
+            name: entry
+            for name, entry in manifest["files"].items()
+            if name.rsplit("_", 1)[0] in ACTIVE_DATASETS
+        }
+        return {
+            "manifest_version": manifest["version"],
+            "verified_files": files,
+            "unverified_archived_files": sorted(manifest["files"].keys() - files.keys()),
+        }
     if command in {"generate", "evaluate", "score"}:
         datasets = (
             [args.dataset]
             if args.dataset
-            else (["popqa", "truthfulqa", "bios"] if command == "evaluate" else None)
+            else (list(ACTIVE_DATASETS) if command == "evaluate" else None)
         )
         if datasets is None:
             raise ValueError("--dataset is required except for evaluate")
@@ -193,8 +207,6 @@ def execute(args, cfg):
         return export_abstentions(
             cfg, args.adapter, args.dataset, args.split, args.output, final=args.final
         )
-    if command == "validate-facts":
-        return validate_facts(cfg, args.annotations, args.output, limit=args.limit)
     if command == "oracle-check":
         return oracle_check(cfg, args.dataset, limit=args.limit)
     raise ValueError(f"Unknown command: {command}")

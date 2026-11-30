@@ -9,7 +9,11 @@ set -euo pipefail
 
 : "${EVAL_CONFIG:?Set EVAL_CONFIG to the reviewed YAML configuration}"
 : "${ADAPTER:?Set ADAPTER to the frozen base model adapter module}"
-: "${POOL_STAGE:?Set POOL_STAGE to qa or bios}"
+POOL_STAGE="${POOL_STAGE:-qa}"
+if [[ "$POOL_STAGE" != qa ]]; then
+  echo "Only the QA pool stage is active." >&2
+  exit 2
+fi
 cd "${SLURM_SUBMIT_DIR:?}"
 PYTHON="${HALLUC_EVAL_PYTHON:-python}"
 "$PYTHON" -m halluc_eval --config "$EVAL_CONFIG" preflight --gpu

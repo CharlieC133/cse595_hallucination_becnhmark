@@ -32,8 +32,8 @@ def test_official_qa_sources_and_real_split_constraints(tmp_path):
 
 @pytest.mark.integration
 @pytest.mark.skipif(
-    os.getenv("HALLUC_EVAL_UPSTREAM_TESTS") != "1",
-    reason="Opt in to official artifact checks",
+    os.getenv("HALLUC_EVAL_BIOGRAPHY_TESTS") != "1",
+    reason="Archived biography artifact checks require a separate explicit opt-in",
 )
 def test_official_factscore_annotations_and_entity_partitions():
     from halluc_eval.data.splits import biography_items
