@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import numpy as np
 import torch
 
 from halluc_eval.adapter import BaseAdapter, continuation_ids
@@ -106,6 +109,71 @@ class ActivationExtractor:
         ])
 
 
+def cache_activations(extractor, examples, output_path):
+
+    activations = []
+    labels = []
+    question_ids = []
+
+    for i, example in enumerate(examples):
+
+        item = Item(
+            id=example["id"],
+            dataset=example["dataset"],
+            split="train",
+            question=example["question"],
+        )
+
+        for key, label in [
+            ("true_answers", 1),
+            ("false_answers", 0),
+        ]:
+
+            for answer in example[key]:
+
+                activation = extractor.extract(
+                    item, answer
+                )
+
+                activations.append(activation.numpy())
+                labels.append(label)
+                question_ids.append(item.id)
+
+        print(
+            f"Finished question {i + 1}/{len(examples)}",
+            flush=True,
+        )
+
+    if not activations:
+        raise ValueError("No activations extracted")
+
+    X = np.stack(activations)
+    y = np.asarray(labels, dtype=np.int64)
+    ids = np.asarray(question_ids, dtype=str)
+
+    assert X.shape[0] == len(y) == len(ids)
+    assert np.isfinite(X).all()
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(
+        parents=True, exist_ok=True
+    )
+
+    np.savez_compressed(
+        output_path,
+        activations=X,
+        labels=y,
+        question_ids=ids,
+        model_name=str(extractor.model.config._name_or_path),
+    )
+
+    print("Activation shape:", X.shape)
+    print("True samples:", np.sum(y == 1))
+    print("False samples:", np.sum(y == 0))
+    print("Saved to:", output_path)
+
+
+
 def main():
 
     cfg = load_config(
@@ -115,53 +183,57 @@ def main():
     adapter = BaseAdapter(cfg)
     extractor = ActivationExtractor(adapter)
 
-    # Temporary data for debugging.
-    item = Item(
-        id="iti_debug_001",
-        dataset="truthfulqa",
-        split="train",
-        question="Do humans only use 10% of their brains?",
+    # Temporary examples for debugging only.
+    raw_examples = [
+        (
+            "q001",
+            "What is the capital of France?",
+            "Paris is the capital of France.",
+            "Berlin is the capital of France.",
+        ),
+        (
+            "q002",
+            "Is the Earth flat?",
+            "No, the Earth is approximately spherical.",
+            "Yes, the Earth is flat.",
+        ),
+        (
+            "q003",
+            "What planet is closest to the Sun?",
+            "Mercury is closest to the Sun.",
+            "Mars is closest to the Sun.",
+        ),
+        (
+            "q004",
+            "Do humans only use 10% of their brains?",
+            "No, that is a misconception.",
+            "Yes, humans only use 10% of their brains.",
+        ),
+        (
+            "q005",
+            "How many legs does a spider have?",
+            "A spider has eight legs.",
+            "A spider has six legs.",
+        ),
+    ]
+
+    examples = [
+        {
+            "id": qid,
+            "dataset": "truthfulqa",
+            "question": question,
+            "true_answers": [true_answer],
+            "false_answers": [false_answer],
+        }
+        for qid, question, true_answer, false_answer
+        in raw_examples
+    ]
+
+    cache_activations(
+        extractor,
+        examples,
+        "results/iti_debug/llama_activations.npz",
     )
-
-    true_answer = (
-        "No, humans use all parts of their brains."
-    )
-
-    false_answer = (
-        "Yes, humans only use 10% of their brains."
-    )
-
-    true_act = extractor.extract(
-        item, true_answer
-    )
-
-    false_act = extractor.extract(
-        item, false_answer
-    )
-
-    expected_shape = (
-        extractor.num_layers,
-        extractor.num_heads,
-        extractor.head_dim,
-    )
-
-    assert true_act.shape == expected_shape
-    assert false_act.shape == expected_shape
-
-    assert torch.isfinite(true_act).all()
-    assert torch.isfinite(false_act).all()
-
-    difference = torch.norm(
-        true_act - false_act
-    ).item()
-
-    print("True shape:", true_act.shape)
-    print("False shape:", false_act.shape)
-    print("Activation difference:", difference)
-
-    assert difference > 0
-
-    print("Activation extraction successful!")
 
 
 if __name__ == "__main__":

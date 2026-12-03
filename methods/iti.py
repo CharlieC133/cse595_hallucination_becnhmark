@@ -1,14 +1,15 @@
-
 from contextlib import contextmanager
 
 import numpy as np
 import torch
 
-from halluc_eval.adapter import BaseAdapter
+from halluc_eval.adapter import BaseAdapter, continuation_ids
+from halluc_eval.cost import measure
+from halluc_eval.io import file_hash
+from halluc_eval.schema import LikelihoodResult
 
 
 class ITISteering:
-
     def __init__(self, model, artifact_path, k=10, alpha=5.0):
 
         self.model = model
@@ -48,7 +49,6 @@ class ITISteering:
         self.layer_deltas = {}
 
         for layer, head in self.selected_heads:
-
             layer = int(layer)
             head = int(head)
 
@@ -59,17 +59,11 @@ class ITISteering:
                     dtype=torch.float32,
                 )
 
-            delta = (
-                alpha
-                * scales[layer, head]
-                * directions[layer, head]
-            )
+            delta = alpha * scales[layer, head] * directions[layer, head]
 
-            self.layer_deltas[layer][head] = (
-                torch.from_numpy(delta)
-            )
+            self.layer_deltas[layer][head] = torch.from_numpy(delta)
 
-    def _make_hook(self, layer_idx):
+    def _make_hook(self, layer_idx, start_position=None):
 
         delta = self.layer_deltas[layer_idx]
 
@@ -77,21 +71,23 @@ class ITISteering:
 
             hidden = inputs[0]
 
-            # Shape: (batch, sequence, heads, head_dim)
             heads = hidden.reshape(
                 *hidden.shape[:-1],
                 self.num_heads,
                 self.head_dim,
             ).clone()
 
-            # Match activation device and dtype.
             shift = delta.to(
                 device=heads.device,
                 dtype=heads.dtype,
             )
 
-            # Intervene at the last token position.
-            heads[:, -1, :, :] += shift
+            if start_position is None:
+                # Autoregressive generation.
+                heads[:, -1, :, :] += shift
+            else:
+                # Teacher-forced likelihood scoring.
+                heads[:, start_position:-1, :, :] += shift
 
             modified = heads.reshape(hidden.shape)
 
@@ -100,21 +96,19 @@ class ITISteering:
         return hook
 
     @contextmanager
-    def activate(self):
+    def activate(self, start_position=None):
 
         handles = []
 
         try:
             if self.alpha != 0:
-
                 for layer_idx in self.layer_deltas:
-
                     layer = self.model.model.layers[layer_idx]
 
-                    handle = (
-                        layer.self_attn.o_proj
-                        .register_forward_pre_hook(
-                            self._make_hook(layer_idx)
+                    handle = layer.self_attn.o_proj.register_forward_pre_hook(
+                        self._make_hook(
+                            layer_idx,
+                            start_position=start_position,
                         )
                     )
 
@@ -128,7 +122,6 @@ class ITISteering:
 
 
 class ITIAdapter(BaseAdapter):
-
     def __init__(
         self,
         cfg,
@@ -145,10 +138,9 @@ class ITIAdapter(BaseAdapter):
         self.steering = None
 
     def _load(self):
-
         super()._load()
 
-        if self.steering is None:
+        if self.steering is None or self.steering.alpha != self.alpha or self.steering.k != self.k:
             self.steering = ITISteering(
                 self.model,
                 self.artifact_path,
@@ -165,22 +157,101 @@ class ITIAdapter(BaseAdapter):
 
     def loglik(self, item, continuations):
 
-        raise NotImplementedError(
-            "ITI likelihood scoring is not implemented yet"
+        self._load()
+        prompt = self.render(item)
+
+        scores, inputs, outputs = [], 0, 0
+
+        with self.torch.inference_mode(), measure(self.model, self.torch) as cost:
+            for continuation in continuations:
+                prefix, suffix = continuation_ids(
+                    self.tokenizer,
+                    prompt,
+                    continuation,
+                )
+
+                self._check_length(
+                    len(prefix),
+                    len(suffix),
+                )
+
+                ids = self.torch.tensor(
+                    [prefix + suffix],
+                    device=self.model.device,
+                )
+
+                start = len(prefix) - 1
+
+                with self.steering.activate(start_position=start):
+                    logits = self.model(
+                        input_ids=ids,
+                        attention_mask=self.torch.ones_like(ids),
+                        use_cache=False,
+                    ).logits
+
+                prediction = logits[0, start:-1].float().log_softmax(-1)
+
+                target = ids[0, len(prefix) :].unsqueeze(-1)
+
+                score = prediction.gather(-1, target).sum().item()
+
+                scores.append(float(score))
+
+                inputs += len(prefix)
+                outputs += len(suffix)
+
+        return LikelihoodResult(
+            prompt,
+            continuations,
+            scores,
+            n_input_tokens=inputs,
+            n_output_tokens=outputs,
+            **cost,
+            extra={
+                "boundary": ("fixed-prompt-plus-separately-tokenized-continuation-v1"),
+                "batch_size": 1,
+                "iti_k": self.k,
+                "iti_alpha": self.alpha,
+            },
         )
 
     def describe(self):
-
         info = super().describe()
+
+        with np.load(
+            self.artifact_path, allow_pickle=False
+        ) as data:
+            pool_hash = str(data["pool_hash"].item())
+            fraction = float(data["fraction"].item())
+            n_train = int(data["n_train"].item())
+            n_val = int(data["n_val"].item())
 
         info.update(
             iti_k=self.k,
             iti_alpha=self.alpha,
             iti_artifact=str(self.artifact_path),
-            training_pool_hash=None,
-            subset_fraction=None,
-            training_examples=None,
+            training_pool_hash=pool_hash,
+            subset_fraction=fraction,
+            training_examples=n_train,
+            iti_probe_validation_examples=n_val,
+            iti_total_examples=n_train + n_val,
             training_gpu_hours=None,
+            iti_artifact_hash=file_hash(self.artifact_path),
         )
-
         return info
+
+    def close(self):
+        self.steering = None
+        super().close()
+
+
+def build_adapter(cfg):
+
+    iti_cfg = cfg["iti"]
+
+    return ITIAdapter(
+        cfg,
+        artifact_path=iti_cfg["artifact_path"],
+        k=int(iti_cfg.get("k", 10)),
+        alpha=float(iti_cfg.get("alpha", 5.0)),
+    )
