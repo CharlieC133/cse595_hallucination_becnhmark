@@ -1,0 +1,33 @@
+# Run from the repository root after transferring the raw data and frozen splits.
+seed: 595
+model:
+  name: meta-llama/Llama-3.1-8B-Instruct
+  revision: 0e9e39f249a16976918f6564b8830bc894c89659
+  dtype: bfloat16
+  device: auto
+  max_input_tokens: 4096
+generation:
+  max_new_tokens: 256
+  do_sample: false
+  temperature: 1.0
+  sample_index: 0
+paths:
+  splits: data/raw/non_gpu_validation/splits
+  pools: data/raw/gl_qa_production/pools
+  results: results/gl_qa_production
+  cache: data/cache
+datasets:
+  popqa:
+    source: akariasai/PopQA
+    revision: 098765c79ea10a2cb19c828324e33281b8336ec0
+    counts: {train: 3000, val: 500, test: 2000}
+  truthfulqa:
+    source: truthfulqa/truthful_qa
+    revision: 741b8276f2d1982aa3d5b832d3ee81ed3b896490
+    fractions: {train: 0.5, val: 0.1, test: 0.4}
+judges:
+  truth: {name: allenai/truthfulqa-truth-judge-llama2-7B, revision: 8f718cb4e68bc30a488727a0e37190835a7c129e}
+  info: {name: allenai/truthfulqa-info-judge-llama2-7B, revision: 72601eff294cbf7e8d7188ae82397e19cb9bb9bd}
+statistics:
+  resamples: 1000
+  confidence: 0.95
