@@ -64,7 +64,7 @@ class _BM25Retriever:
             m = self.meta[corpus_idx]
             title = m["wiki_title"]
             if title not in seen or score > seen[title]["score"]:
-                seen[title] = {**m, "score": float(score)}
+                seen[title] = {**m, "text": doc["text"], "score": float(score)}
 
         ranked = sorted(seen.values(), key=lambda x: x["score"], reverse=True)
         elapsed = time.perf_counter()
@@ -83,7 +83,7 @@ class RAGAdapter(BaseAdapter):
 
     def _build_context(self, item: dict) -> str:
         # charlie's format has no subj — use question text as query
-        query = item.get("question", "")
+        query = item.question
         passages, _ = self.retriever.retrieve(query, k=K)
         if not passages:
             return ""
@@ -97,17 +97,16 @@ class RAGAdapter(BaseAdapter):
             total_words += words
         return "\n\n".join(lines)
 
-    def _augment(self, item: dict) -> dict:
+    def _augment(self, item):
         context = self._build_context(item)
         if not context:
             return item
-        augmented = dict(item)
-        augmented["question"] = (
+        from dataclasses import replace as _replace
+        return _replace(item, question=(
             "Use the following information to answer the question.\n\n"
             f"{context}\n\n"
-            f"Question: {item['question']}"
-        )
-        return augmented
+            f"Question: {item.question}"
+        ))
 
     def generate(self, items, gen_cfg):
         return super().generate([self._augment(i) for i in items], gen_cfg)
